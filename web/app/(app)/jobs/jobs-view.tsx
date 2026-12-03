@@ -104,8 +104,9 @@ export function JobsView() {
     await refresh("/jobs", "/events");
   };
 
+  /** Asks first; false when the question was answered "no" (nothing is deleted). */
   const remove = async (job: JobApplication) => {
-    if (!(await confirm({ title: "Delete this job?", message: toArchive(`“${job.title}”`) }))) return;
+    if (!(await confirm({ title: "Delete this job?", message: toArchive(`“${job.title}”`) }))) return false;
     await mutate((current) => current && { ...current, items: current.items.filter((j) => j.id !== job.id) }, { revalidate: false });
     try {
       await api(`/jobs/${job.id}`, { method: "DELETE" });
@@ -114,6 +115,12 @@ export function JobsView() {
       toast(errorMessage(e), "error");
     }
     await refresh("/jobs", "/events");
+    return true;
+  };
+
+  // The Delete button in the Edit job window: the window closes once the job is deleted.
+  const removeFromForm = async (job: JobApplication) => {
+    if (await remove(job)) setEditing(null);
   };
 
   // Courses and playlists in your Learning library that teach a skill you still lack: "you already planned this".
@@ -319,7 +326,7 @@ export function JobsView() {
         {addingCompany !== null && <CompanyForm key={addingCompany} company={null} name={addingCompany} onClose={() => setAddingCompany(null)} />}
       </Modal>
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === "new" ? "Add a job" : "Edit job"} description={editing === "new" ? "Read a link to fill the form, or type it in yourself." : undefined} size="lg" dismissible={!savingJob}>
-        {editing && <JobForm key={editing === "new" ? "new" : editing.id} job={editing === "new" ? null : editing} today={today} onClose={() => setEditing(null)} onSaving={setSavingJob} />}
+        {editing && <JobForm key={editing === "new" ? "new" : editing.id} job={editing === "new" ? null : editing} today={today} onClose={() => setEditing(null)} onSaving={setSavingJob} onDelete={editing === "new" ? undefined : () => removeFromForm(editing)} />}
       </Modal>
     </>
   );
@@ -642,7 +649,7 @@ function SkillsCard({ skills, onSave }: { skills: string[]; onSave: (skills: str
 }
 
 /** Add or edit a job. "Read link" fills the fields; every field can be typed or corrected by hand. */
-function JobForm({ job, today, onClose, onSaving }: { job: JobApplication | null; today: string; onClose: () => void; onSaving: (saving: boolean) => void }) {
+function JobForm({ job, today, onClose, onSaving, onDelete }: { job: JobApplication | null; today: string; onClose: () => void; onSaving: (saving: boolean) => void; onDelete?: () => void }) {
   const { toast } = useFeedback();
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
@@ -858,7 +865,20 @@ function JobForm({ job, today, onClose, onSaving }: { job: JobApplication | null
         <textarea id="job-notes" className="input min-h-16" value={f.notes} onChange={set("notes")} maxLength={5000} placeholder="Contact person, documents to send, interview date…" />
       </Field>
 
-      <ModalActions onCancel={onClose} submitLabel={job ? "Save changes" : "Add Job"} busy={busy} disabled={preparing} cancelDisabled={busy} />
+      <ModalActions
+        onCancel={onClose}
+        submitLabel={job ? "Save changes" : "Add Job"}
+        busy={busy}
+        disabled={preparing}
+        cancelDisabled={busy}
+        left={
+          onDelete && (
+            <button type="button" className="btn btn-ghost text-rose-600 hover:bg-rose-50" onClick={onDelete} disabled={busy || preparing}>
+              <Trash2 className="size-4" aria-hidden /> Delete
+            </button>
+          )
+        }
+      />
     </form>
   );
 }
